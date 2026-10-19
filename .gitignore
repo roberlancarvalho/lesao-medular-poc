@@ -5,6 +5,9 @@
 # Dataset local (baixado via Kaggle API/CLI ou manualmente)
 data/
 
+# Artigo ainda não publicado (evitar plágio antes da publicação formal)
+PDF/
+
 # Relatórios técnicos e embeddings gerados a cada execução (artefatos locais, não versionados)
 reports/**/*.json
 

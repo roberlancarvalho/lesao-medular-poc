@@ -5,8 +5,10 @@
 [![CI](https://github.com/roberlancarvalho/lesao-medular-poc/actions/workflows/ci.yml/badge.svg)](https://github.com/roberlancarvalho/lesao-medular-poc/actions/workflows/ci.yml)
 
 **Demo pública:** [lesao-medular-poc.streamlit.app](https://lesao-medular-poc.streamlit.app/) ·
-**Artigo (PDF):** [PDF/pipeline-multimodal-lesao-medular.pdf](PDF/pipeline-multimodal-lesao-medular.pdf) ·
 **Apresentação (PPT/PDF):** [PPT/apresentacao-pipeline-multimodal-lesao-medular.pdf](PPT/apresentacao-pipeline-multimodal-lesao-medular.pdf)
+
+> **Nota:** o artigo completo ainda não foi publicado formalmente e, por isso, não está
+> disponível neste repositório.
 
 ## Sumário
 
@@ -53,8 +55,7 @@ Visão Computacional; Lógica Fuzzy.
 
 Este repositório é o protótipo de software (PoC) descrito no artigo acima — o app Streamlit
 descrito a seguir implementa a arquitetura de dois módulos, a camada fuzzy e a explicabilidade
-(Grad-CAM + SHAP) discutidas no texto completo, disponível em
-[`PDF/pipeline-multimodal-lesao-medular.pdf`](PDF/pipeline-multimodal-lesao-medular.pdf).
+(Grad-CAM + SHAP) discutidas no texto completo do artigo (ainda não publicado).
 
 ## Capturas de tela
 
@@ -121,8 +122,8 @@ funcional, reprodutibilidade computacional e rastreabilidade analítica:
 
 Este README documenta a implementação de software (o app Streamlit); a arquitetura conceitual
 completa — incluindo a Figura 1 original, a discussão de proveniência de dados (Seção 3.1.1) e
-a análise comparativa com trabalhos relacionados (Seção 2) — está no
-[artigo em PDF](PDF/pipeline-multimodal-lesao-medular.pdf).
+a análise comparativa com trabalhos relacionados (Seção 2) — está no artigo (ainda não
+publicado).
 
 ## Funcionalidades
 
@@ -342,12 +343,12 @@ app.py                        # aplicação Streamlit (ponto de entrada único, 
 requirements.txt              # dependências do pipeline (nome exigido pelo Streamlit Community Cloud)
 tests/                        # smoke tests automatizados (pytest) — CÓDIGO
 .github/workflows/ci.yml      # CI: lint + smoke test a cada push/PR
-PDF/                          # artigo completo em PDF
 PPT/                          # apresentação (slides) em PDF
 docs/screenshots/             # imagens/capturas de tela usadas no README — IMAGENS
 .streamlit/                   # config local e credenciais (gerado em tempo de execução, não versionado)
 data/                         # dataset local (RSNA, baixado via Kaggle) — DATA (não versionado)
 reports/                      # relatórios JSON + reports/embeddings/ (não versionado)
+PDF/                          # artigo completo (local, não versionado — ver nota abaixo)
 ```
 
 > **Nota sobre nomenclatura:** este repositório usa `app.py`/`tests/` como código (em vez de
@@ -355,7 +356,9 @@ reports/                      # relatórios JSON + reports/embeddings/ (não ver
 > arquivos em locais específicos da raiz do projeto para funcionar (deploy automático e CI).
 > Da mesma forma, `data/` não é versionado por conter apenas um dataset público de terceiros
 > (RSNA/Kaggle, baixado sob demanda — ver seção "Configurando o dataset" abaixo) e nenhum dado
-> foi coletado como parte deste trabalho.
+> foi coletado como parte deste trabalho. `PDF/` (o artigo completo) também não é versionado,
+> pois o artigo ainda não foi publicado formalmente — manter a pasta fora do Git evita que o
+> texto circule antes da publicação.
 
 ## Maturidade científica do protótipo
 
@@ -420,8 +423,7 @@ BibTeX:
 
 ## Uso de Inteligência Artificial Generativa
 
-Conforme declarado na Seção "Conclusão e Trabalhos Futuros" do
-[artigo](PDF/pipeline-multimodal-lesao-medular.pdf):
+Conforme declarado na Seção "Conclusão e Trabalhos Futuros" do artigo (ainda não publicado):
 
 > "Ferramentas de IA generativa, especificamente o OpenAI Codex e o Claude Code (Anthropic),
 > foram utilizadas como apoio colaborativo no processo de engenharia de software, incluindo a
