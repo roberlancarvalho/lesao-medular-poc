@@ -691,7 +691,7 @@ def _fallback_visual_heatmap(image: Image.Image) -> Image.Image:
     return Image.fromarray(overlay)
 
 
-def compute_gradcam(batch: np.ndarray) -> np.ndarray:
+def compute_gradcam(image: Image.Image) -> np.ndarray:
     """
     Grad-CAM (Selvaraju et al., 2017) da classe ImageNet mais provável, em 7x7 e escala 0-1.
 
@@ -700,6 +700,7 @@ def compute_gradcam(batch: np.ndarray) -> np.ndarray:
     """
     model, _, grad_model = load_resnet50_backend()
     kernel, bias = model.get_layer("predictions").weights
+    batch = image_to_resnet_batch(image)
 
     with tf.GradientTape() as tape:
         conv_outputs, pooled = grad_model(batch)
@@ -725,7 +726,7 @@ def simulate_gradcam(image: Image.Image) -> tuple[Image.Image, dict]:
     """
     source = {"method": "gradcam_resnet50", "fallback_reason": None}
     try:
-        heatmap = compute_gradcam(image_to_resnet_batch(image))
+        heatmap = compute_gradcam(image)
 
         image_rgb = image.convert("RGB").resize((512, 512))
         arr = np.array(image_rgb)

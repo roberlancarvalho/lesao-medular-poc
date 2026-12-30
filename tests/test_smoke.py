@@ -212,9 +212,10 @@ def test_gradcam_uses_logits_before_softmax(app_module, monkeypatch):
     grad_model = tf.keras.Model(model.input, outputs)
     monkeypatch.setattr(app_module, "load_resnet50_backend", lambda: (model, None, grad_model))
 
-    batch = np.random.default_rng(0).normal(0, 50, (1, 224, 224, 3)).astype("float32")
+    image = _image(np.random.default_rng(0).integers(0, 256, (224, 224)))
+    batch = app_module.image_to_resnet_batch(image)
     conv, _ = grad_model(batch)
     class_idx = int(np.argmax(model(batch)[0]))
     expected = np.maximum(conv[0].numpy() @ model.get_layer("predictions").get_weights()[0][:, class_idx], 0)
 
-    np.testing.assert_allclose(app_module.compute_gradcam(batch), expected / (expected.max() + 1e-8), atol=1e-3)
+    np.testing.assert_allclose(app_module.compute_gradcam(image), expected / (expected.max() + 1e-8), atol=1e-3)
