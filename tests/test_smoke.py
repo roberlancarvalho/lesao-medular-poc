@@ -97,7 +97,7 @@ def test_report_persistence_with_embedding(app_module, tmp_path, monkeypatch):
 def test_synthetic_dataset_includes_fuzzy_category(app_module):
     """A categoria fuzzy deve entrar como atributo do modelo, não só o escore contínuo (Seção 3.3)."""
     X, _ = app_module._build_synthetic_clinical_dataset()
-    assert "Categoria Fuzzy (ordinal)" in X.columns
+    assert "Grau Fuzzy" in X.columns
 
 
 def test_patient_features_include_fuzzy_category(app_module):
@@ -105,7 +105,7 @@ def test_patient_features_include_fuzzy_category(app_module):
         asia="A", uems=2, lems=1, age=55, neuro_level="C5",
         days_since_trauma=20, anomaly_score=0.10,
     )
-    assert patient_X["Categoria Fuzzy (ordinal)"].iloc[0] == 0.0  # "Leve"
+    assert patient_X["Grau Fuzzy"].iloc[0] == pytest.approx(app_module.fuzzy_anomaly(0.10)["grade"])
 
 
 def test_xgboost_shap_importance_runs(app_module):
@@ -113,4 +113,90 @@ def test_xgboost_shap_importance_runs(app_module):
         asia="C", uems=25, lems=25, age=40, neuro_level="C6",
         days_since_trauma=30, anomaly_score=0.2,
     )
-    assert "Categoria Fuzzy (ordinal)" in shap_df["Variável"].values
+    assert "Grau Fuzzy" in shap_df["Variável"].values
+
+
+def _image(array):
+    import numpy as np
+    from PIL import Image
+
+    return Image.fromarray(np.asarray(array).astype("uint8"))
+
+
+def test_fallback_anomaly_score_is_not_stuck_at_floor(app_module):
+    """Regressão: entropia com density=True travava o escore em 0.05 para quase toda imagem."""
+    import numpy as np
+
+    rng = np.random.default_rng(0)
+    low = app_module._fallback_anomaly_score(_image(rng.normal(90, 8, (256, 256)).clip(0, 255)))
+    mid = app_module._fallback_anomaly_score(_image(rng.normal(90, 50, (256, 256)).clip(0, 255)))
+    high = app_module._fallback_anomaly_score(_image(rng.integers(0, 256, (256, 256))))
+
+    assert 0.05 < low < mid < high < 0.95
+
+
+def test_anomaly_score_reports_fallback(app_module, monkeypatch):
+    """Quando o backend real falha, a origem do escore precisa dizer isso."""
+    import numpy as np
+
+    def broken(_image):
+        raise app_module.ModelBackendError("backend indisponível")
+
+    monkeypatch.setattr(app_module, "extract_resnet_embedding", broken)
+    _, embedding, source = app_module.simulate_anomaly_score(_image(np.zeros((64, 64))))
+
+    assert embedding is None
+    assert source["method"] == "heuristica_reserva"
+    assert "backend indisponível" in source["fallback_reason"]
+
+
+def test_anomaly_score_reports_isolation_forest(app_module, monkeypatch, tmp_path):
+    """Com backend e imagens de referência, a origem deve ser o Isolation Forest."""
+    import numpy as np
+
+    rng = np.random.default_rng(0)
+    for index in range(10):
+        _image(rng.integers(0, 256, (32, 32))).save(tmp_path / f"{index}.png")
+
+    def fake_embedding(image):
+        return np.resize(np.asarray(image.convert("L"), dtype=np.float32), 64)
+
+    monkeypatch.setattr(app_module, "extract_resnet_embedding", fake_embedding)
+    monkeypatch.setattr(app_module, "DATASET_IMAGES_DIR", tmp_path)
+    score, embedding, source = app_module.simulate_anomaly_score(_image(rng.integers(0, 256, (32, 32))))
+
+    assert 0.0 < score < 1.0
+    assert embedding is not None
+    assert source == {"method": "isolation_forest", "reference_images": 10, "fallback_reason": None}
+
+
+def test_fuzzy_label_is_highest_membership(app_module):
+    """Regressão: a categoria saía de cortes fixos (0.34/0.67), ignorando as pertinências."""
+    for step in range(101):
+        result = app_module.fuzzy_anomaly(step / 100)
+        assert result["memberships"][result["label"]] == max(result["memberships"].values())
+
+
+def test_fuzzy_grade_is_monotonic_and_has_no_jumps(app_module):
+    """O grau que entra no Módulo 2 não pode saltar na fronteira entre categorias."""
+    grades = [app_module.fuzzy_anomaly(step / 1000)["grade"] for step in range(1001)]
+    steps = [after - before for before, after in zip(grades, grades[1:])]
+
+    assert grades[0] == 0.0 and grades[-1] == 1.0
+    assert min(steps) >= -1e-9
+    assert max(steps) < 0.01
+
+
+def test_gradcam_reports_fallback(app_module, monkeypatch):
+    """Quando a ResNet50 falha, o mapa artificial precisa ser identificado como tal."""
+    import numpy as np
+
+    def broken():
+        raise app_module.ModelBackendError("backend indisponível")
+
+    monkeypatch.setattr(app_module, "load_resnet50_backend", broken)
+    heatmap, source = app_module.simulate_gradcam(_image(np.zeros((64, 64))))
+
+    assert heatmap.size == (512, 512)
+    assert source["method"] == "mapa_reserva"
+    assert "backend indisponível" in source["fallback_reason"]

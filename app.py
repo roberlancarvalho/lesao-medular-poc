@@ -699,13 +699,18 @@ def _fallback_visual_heatmap(image: Image.Image) -> Image.Image:
     return Image.fromarray(overlay)
 
 
-def simulate_gradcam(image: Image.Image) -> Image.Image:
+def simulate_gradcam(image: Image.Image) -> tuple[Image.Image, dict]:
     """
-    Gera Grad-CAM real com ResNet50.
+    Gera Grad-CAM real com ResNet50. Retorna (mapa, origem).
+
+    `origem` registra qual método gerou o mapa ("gradcam_resnet50" ou "mapa_reserva") e,
+    na reserva, o motivo da falha. O Grad-CAM explica a classe ImageNet mais provável,
+    não o escore de anomalia do Isolation Forest.
 
     Mantive o nome da função para preservar chamadas existentes da interface.
     Se TensorFlow não estiver disponível, retorna fallback visual controlado para o app não quebrar.
     """
+    source = {"method": "gradcam_resnet50", "fallback_reason": None}
     try:
         _, _, grad_model = load_resnet50_backend()
         batch = image_to_resnet_batch(image)
@@ -732,16 +737,17 @@ def simulate_gradcam(image: Image.Image) -> Image.Image:
             heat_color = cv2.applyColorMap(heat_uint8, cv2.COLORMAP_JET)
             heat_color = cv2.cvtColor(heat_color, cv2.COLOR_BGR2RGB)
             overlay = cv2.addWeighted(arr, 0.60, heat_color, 0.40, 0)
-            return Image.fromarray(overlay)
+            return Image.fromarray(overlay), source
 
         heatmap_resized = np.array(Image.fromarray(np.uint8(255 * heatmap)).resize((512, 512))) / 255.0
         cmap = plt.get_cmap("jet")
         heat_color = np.uint8(255 * cmap(heatmap_resized)[:, :, :3])
         overlay = np.uint8(0.60 * arr + 0.40 * heat_color)
-        return Image.fromarray(overlay)
+        return Image.fromarray(overlay), source
 
-    except Exception:
-        return _fallback_visual_heatmap(image)
+    except Exception as exc:
+        source = {"method": "mapa_reserva", "fallback_reason": f"{type(exc).__name__}: {exc}"}
+        return _fallback_visual_heatmap(image), source
 
 
 @st.cache_data(show_spinner=False)
@@ -803,16 +809,18 @@ def train_isolation_forest_backend(dataset_dir: str, reference_limit: int = 24):
     train_scores = -model.score_samples(X_scaled)
     q05 = float(np.quantile(train_scores, 0.05))
     q95 = float(np.quantile(train_scores, 0.95))
-    return model, scaler, q05, q95
+    return model, scaler, q05, q95, len(embeddings)
 
 
 def _fallback_anomaly_score(image: Image.Image) -> float:
     image_gray = image.convert("L").resize((224, 224))
     arr = np.array(image_gray).astype(np.float32) / 255.0
     contrast = float(np.std(arr))
-    hist, _ = np.histogram(arr, bins=32, range=(0, 1), density=True)
-    hist = hist + 1e-8
-    entropy = -np.sum(hist * np.log(hist))
+    # A entropia de Shannon exige probabilidades (soma 1). Com density=True o histograma soma 32,
+    # a entropia fica negativa e o escore trava no piso de 0.05 para quase toda imagem.
+    counts, _ = np.histogram(arr, bins=32, range=(0, 1))
+    prob = counts[counts > 0] / counts.sum()
+    entropy = -np.sum(prob * np.log(prob))
     entropy_norm = float(entropy / np.log(32))
     left = arr[:, :112]
     right = arr[:, 112:]
@@ -823,11 +831,13 @@ def _fallback_anomaly_score(image: Image.Image) -> float:
     return float(np.clip(raw_score * 1.8, 0.05, 0.95))
 
 
-def simulate_anomaly_score(image: Image.Image) -> tuple[float, np.ndarray | None]:
+def simulate_anomaly_score(image: Image.Image) -> tuple[float, np.ndarray | None, dict]:
     """
     Calcula escore de anomalia com ResNet50 + Isolation Forest reais.
 
-    Retorna (escore, embedding). O embedding real (2048-d) é devolvido para que o
+    Retorna (escore, embedding, origem). `origem` registra qual método gerou o escore
+    ("isolation_forest" ou "heuristica_reserva"), quantas imagens reais serviram de
+    referência e, na reserva, o motivo da falha. O embedding real (2048-d) é devolvido para que o
     chamador possa persisti-lo e viabilizar a auditoria mencionada na Seção 3.1 do
     artigo ("rastreabilidade analítica, que permite auditar embeddings..."). Quando o
     backend real falha (ex.: TensorFlow indisponível), o embedding retorna None e o
@@ -835,17 +845,31 @@ def simulate_anomaly_score(image: Image.Image) -> tuple[float, np.ndarray | None
     """
     try:
         embedding = extract_resnet_embedding(image)
-        model, scaler, q05, q95 = train_isolation_forest_backend(str(DATASET_IMAGES_DIR))
+        model, scaler, q05, q95, n_reference = train_isolation_forest_backend(str(DATASET_IMAGES_DIR))
         embedding_scaled = scaler.transform([embedding])
         raw_score = float(-model.score_samples(embedding_scaled)[0])
         denominator = max(q95 - q05, 1e-8)
         normalized_score = (raw_score - q05) / denominator
-        return float(np.clip(normalized_score, 0.01, 0.99)), embedding
-    except Exception:
-        return _fallback_anomaly_score(image), None
+        source = {"method": "isolation_forest", "reference_images": n_reference, "fallback_reason": None}
+        return float(np.clip(normalized_score, 0.01, 0.99)), embedding, source
+    except Exception as exc:
+        source = {
+            "method": "heuristica_reserva",
+            "reference_images": 0,
+            "fallback_reason": f"{type(exc).__name__}: {exc}",
+        }
+        return _fallback_anomaly_score(image), None, source
 
 
 def fuzzy_anomaly(score: float) -> dict:
+    """
+    Traduz o escore em pertinências fuzzy (Leve / Moderado / Severo).
+
+    - `label`: categoria de maior pertinência, usada para comunicação.
+    - `grade`: defuzzificação pela média das categorias (Leve=0, Moderado=0.5, Severo=1)
+      ponderada pelas pertinências. É contínuo, então um escore próximo à fronteira não
+      salta de categoria no Módulo 2 (Seções 3.2 e 3.3 do artigo).
+    """
     score = float(np.clip(score, 0, 1))
     leve = max(0.0, min(1.0, (0.50 - score) / 0.50))
 
@@ -861,25 +885,10 @@ def fuzzy_anomaly(score: float) -> dict:
     severo = max(0.0, min(1.0, (score - 0.50) / 0.50))
     memberships = {"Leve": float(leve), "Moderado": float(moderado), "Severo": float(severo)}
 
-    if score < 0.34:
-        label = "Leve"
-    elif score < 0.67:
-        label = "Moderado"
-    else:
-        label = "Severo"
+    label = max(memberships, key=memberships.get)
+    grade = (0.5 * moderado + severo) / (leve + moderado + severo)
 
-    return {"label": label, "memberships": memberships}
-
-
-def fuzzy_label_to_ordinal(label: str) -> float:
-    """
-    Codifica a categoria fuzzy como atributo ordinal (0.0 Leve / 0.5 Moderado / 1.0 Severo).
-
-    A Seção 3.3 do artigo descreve que "o escore visual resumido e sua categoria fuzzy
-    passam a atuar como atributo adicional" no Módulo 2 — ou seja, a categoria fuzzy em si
-    (não só o escore contínuo que a origina) deve influenciar o modelo tabular.
-    """
-    return {"Leve": 0.0, "Moderado": 0.5, "Severo": 1.0}[label]
+    return {"label": label, "memberships": memberships, "grade": float(grade)}
 
 
 def classify_visual_only_risk(fuzzy_label: str) -> str:
@@ -965,8 +974,8 @@ def _build_synthetic_clinical_dataset():
     time_norm = days_since_trauma / 365.0
 
     anomaly_score = np.clip(rng.beta(a=2.0, b=3.0, size=n_samples) + rng.normal(0, 0.08, size=n_samples), 0, 1)
-    fuzzy_ordinal = np.array(
-        [fuzzy_label_to_ordinal(fuzzy_anomaly(score)["label"]) for score in anomaly_score],
+    fuzzy_grade = np.array(
+        [fuzzy_anomaly(score)["grade"] for score in anomaly_score],
         dtype=np.float32,
     )
 
@@ -994,7 +1003,7 @@ def _build_synthetic_clinical_dataset():
             "Idade": age.astype(float),
             "Tempo desde o Trauma (dias)": days_since_trauma.astype(float),
             "Características da MRI": anomaly_score.astype(float),
-            "Categoria Fuzzy (ordinal)": fuzzy_ordinal,
+            "Grau Fuzzy": fuzzy_grade,
         }
     )
     return X, target
@@ -1069,7 +1078,7 @@ def build_patient_features(
             "Idade": [float(age)],
             "Tempo desde o Trauma (dias)": [float(days_since_trauma)],
             "Características da MRI": [float(anomaly_score)],
-            "Categoria Fuzzy (ordinal)": [fuzzy_label_to_ordinal(fuzzy_anomaly(anomaly_score)["label"])],
+            "Grau Fuzzy": [fuzzy_anomaly(anomaly_score)["grade"]],
         }
     )
 
@@ -1228,7 +1237,7 @@ def _simulate_shap_importance(
             "Idade": 0.10 + 0.05 * (age / 90.0),
             "Tempo desde o Trauma (dias)": 0.10 + 0.05 * (days_since_trauma / 365.0),
             "Características da MRI": 0.25 + 0.40 * anomaly_score,
-            "Categoria Fuzzy (ordinal)": 0.15 + 0.20 * fuzzy_label_to_ordinal(fuzzy_anomaly(anomaly_score)["label"]),
+            "Grau Fuzzy": 0.15 + 0.20 * fuzzy_anomaly(anomaly_score)["grade"],
         }
         total = sum(weights.values())
         df = pd.DataFrame(
@@ -1879,7 +1888,7 @@ if should_run_analysis and image is not None:
             "Forest) — a primeira execução pode demorar mais (carrega o TensorFlow e os pesos "
             "da ResNet50)."
         )
-        anomaly_score, mri_embedding = simulate_anomaly_score(image)
+        anomaly_score, mri_embedding, anomaly_source = simulate_anomaly_score(image)
 
         pipeline_status.write("Traduzindo o escore em categoria fuzzy...")
         fuzzy_result = fuzzy_anomaly(anomaly_score)
@@ -1887,7 +1896,7 @@ if should_run_analysis and image is not None:
         memberships = fuzzy_result["memberships"]
 
         pipeline_status.write("Gerando mapa Grad-CAM...")
-        gradcam_image = simulate_gradcam(image)
+        gradcam_image, gradcam_source = simulate_gradcam(image)
 
         pipeline_status.write("Treinando/consultando modelo clínico (Random Forest)...")
         probability = simulate_recovery_probability(
@@ -1929,6 +1938,24 @@ if should_run_analysis and image is not None:
     with metric_4:
         risk_label = classify_multimodal_risk(probability)
         st.metric("Risco Multimodal", risk_label)
+
+    if anomaly_source["method"] == "heuristica_reserva":
+        st.warning(
+            "**Escore de anomalia gerado pela heurística de reserva, não pelo Isolation Forest.** "
+            "Ele resume contraste, entropia e assimetria da imagem e não mede lesão. "
+            f"Motivo: {anomaly_source['fallback_reason']}"
+        )
+    elif anomaly_source["reference_images"] < 8:
+        st.warning(
+            f"Escore calculado por ResNet50 + Isolation Forest com apenas "
+            f"{anomaly_source['reference_images']} imagem(ns) real(is) de referência, completadas "
+            "com perturbações artificiais. Use pelo menos 8 imagens para um ajuste sem esse artifício."
+        )
+    else:
+        st.caption(
+            f"Escore calculado por ResNet50 + Isolation Forest, com "
+            f"{anomaly_source['reference_images']} imagens reais de referência."
+        )
 
     visual_only_risk = classify_visual_only_risk(fuzzy_label)
 
@@ -1990,11 +2017,19 @@ if should_run_analysis and image is not None:
 
     with img_col_2:
         st.subheader("Mapa visual tipo Grad-CAM")
-        st.image(
-            gradcam_image,
-            caption="Heatmap simulando regiões relevantes para o modelo visual",
-            width="stretch",
-        )
+        if gradcam_source["method"] == "mapa_reserva":
+            st.warning(
+                "**Mapa artificial, não é Grad-CAM.** Ele combina o brilho da imagem com um foco "
+                "fixo no centro e não mostra o que a rede usou. "
+                f"Motivo: {gradcam_source['fallback_reason']}"
+            )
+            gradcam_caption = "Mapa artificial de reserva (brilho + foco central)"
+        else:
+            gradcam_caption = (
+                "Grad-CAM da ResNet50: regiões que mais pesaram na classe ImageNet prevista. "
+                "Não explica o escore de anomalia nem localiza lesão."
+            )
+        st.image(gradcam_image, caption=gradcam_caption, width="stretch")
 
     st.subheader("Interpretação fuzzy do escore de anomalia")
 
@@ -2006,6 +2041,10 @@ if should_run_analysis and image is not None:
     )
 
     st.dataframe(fuzzy_df, width="stretch", hide_index=True)
+    st.caption(
+        "A categoria é a de maior pertinência. O Módulo 2 recebe o grau fuzzy contínuo "
+        f"(**{fuzzy_result['grade']:.3f}**, de 0 a 1), que preserva a incerteza entre categorias."
+    )
 
     if fuzzy_label == "Leve":
         st.success(f"Resultado fuzzy: **{fuzzy_label}**. Baixa anomalia relativa no padrão visual simulado.")
@@ -2186,7 +2225,14 @@ if should_run_analysis and image is not None:
         "age": age,
         "days_since_trauma": days_since_trauma,
         "mri_anomaly_score": round(anomaly_score, 6),
+        "mri_anomaly_method": anomaly_source["method"],
+        "mri_anomaly_reference_images": anomaly_source["reference_images"],
+        "mri_anomaly_fallback_reason": anomaly_source["fallback_reason"],
         "fuzzy_class": fuzzy_label,
+        "fuzzy_memberships": {name: round(value, 6) for name, value in memberships.items()},
+        "fuzzy_grade": round(fuzzy_result["grade"], 6),
+        "visual_map_method": gradcam_source["method"],
+        "visual_map_fallback_reason": gradcam_source["fallback_reason"],
         "recovery_probability_1y_random_forest": round(probability, 6),
         "recovery_probability_1y_xgboost": round(xgboost_probability, 6),
         "visual_only_risk": visual_only_risk,
