@@ -23,7 +23,7 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 
-# Claude Code
+# Configuração local de ferramentas
 .claude/
 
 # IDE

@@ -1,4 +1,3 @@
-import hashlib
 import json
 import os
 import subprocess
@@ -302,13 +301,6 @@ def normalize(arr: np.ndarray) -> np.ndarray:
         return np.zeros_like(arr, dtype=np.float32)
 
     return (arr - v_min) / (v_max - v_min)
-
-
-def stable_seed_from_image(image: Image.Image) -> int:
-    buffer = BytesIO()
-    image.save(buffer, format="PNG")
-    digest = hashlib.md5(buffer.getvalue()).hexdigest()
-    return int(digest[:8], 16)
 
 
 def is_valid_url(url: str) -> bool:
