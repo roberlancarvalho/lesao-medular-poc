@@ -5,13 +5,13 @@
 [![Licença: MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-green)](LICENSE)
 
 Prova de conceito que combina ressonância magnética e dados clínicos para estudar o apoio ao
-prognóstico de recuperação motora em lesão medular traumática, com explicabilidade em cada etapa.
+prognóstico em lesão medular traumática, com explicabilidade em cada etapa.
 
 **Demo pública:** [lesao-medular-poc.streamlit.app](https://lesao-medular-poc.streamlit.app/)
 
-> **Aviso:** este protótipo **não realiza diagnóstico nem prognóstico clínico real**. Os dados
-> clínicos são sintéticos e as imagens são de coluna lombar degenerativa, não de lesão medular
-> traumática.
+> **Aviso:** uso exclusivamente acadêmico, sem validade para decisões de cuidado. A estimativa clínica
+> foi ajustada com pacientes dos Estados Unidos e não tem validação externa. A fusão com a imagem usa
+> dados sintéticos, e as imagens são de coluna lombar degenerativa, não de trauma medular.
 
 ![Visão geral do app](docs/screenshots/visao-geral-app.png)
 
@@ -32,21 +32,47 @@ flowchart LR
         B --> G["Grad-CAM"]
     end
     subgraph M2["Módulo 2: predição clínica"]
-        E["ASIA, UEMS/LEMS, nível, idade, tempo desde o trauma"] --> F["Random Forest e XGBoost"]
-        F --> H["Probabilidade de recuperação em 1 ano"]
+        E["ASIA, UEMS/LEMS, nível, idade, tempo desde o trauma"] --> R["Regressão logística (pacientes do SCIMS)"]
+        R --> P["Melhora da AIS e marcha em 1 ano"]
+        E --> F["Random Forest e XGBoost (dados sintéticos)"]
+        F --> H["Escore da fusão, demonstrativo"]
         F --> S["SHAP"]
     end
     C -- "escore de anomalia" --> F
     D -- "grau fuzzy" --> F
 ```
 
-O risco visual depende só da imagem. O Risco Multimodal pondera o quadro clínico. Por isso, uma
-imagem de baixa anomalia pode coexistir com Risco Multimodal "Alto", e o app avisa quando os dois divergem.
+A estimativa clínica não usa a imagem, porque a base de pacientes não tem ressonância. A fusão com a
+imagem continua como demonstração da arquitetura: o risco visual depende só da imagem, e o Risco
+Multimodal pondera o quadro clínico. O app avisa quando os dois divergem.
 
 ![Painel que compara o risco visual isolado com o Risco Multimodal](docs/screenshots/risco-multimodal-desacoplamento.png)
 
 *Mesma imagem, com escala ASIA A e força motora zero: o risco visual é "Intermediário" e o Risco
 Multimodal é "Alto".*
+
+## Avaliação em pacientes
+
+Os modelos treinados com dados sintéticos foram testados em pacientes do SCIMS (*Spinal Cord Injury
+Model Systems*, versão pública de 2021) e depois retreinados com essa base. AUC em pacientes com lesão
+de 2016 em diante, com treino em lesões até 2015:
+
+| Modelo | Melhora da AIS em 1 ano (n = 553) | Marcha de 150 pés em 1 ano (n = 2.134) |
+|---|---|---|
+| Random Forest, dados sintéticos | 0,434 | 0,910 |
+| XGBoost, dados sintéticos | 0,441 | 0,916 |
+| Só a AIS inicial, retreinado | 0,776 | 0,875 |
+| **Regressão logística, retreinada (usada no app)** | **0,828** | **0,933** |
+| Random Forest, retreinado | 0,827 | 0,939 |
+| XGBoost, retreinado | 0,832 | 0,942 |
+
+Na base sintética, os mesmos modelos chegavam a 0,99. O app usa a regressão logística porque o ganho
+das árvores foi pequeno e porque ela pode ser publicada como uma tabela de coeficientes
+([modelo_scims.json](modelo_scims.json)), sem registro de paciente.
+
+Limites: só cerca de um terço dos pacientes elegíveis tem a AIS registrada em 1 ano; o teste é temporal,
+na mesma base; versões preliminares já tinham sido avaliadas nesses pacientes; e, entre os pacientes
+AIS B, a melhora é pouco previsível.
 
 ## O que é real e o que é simulado
 
@@ -56,9 +82,9 @@ Multimodal é "Alto".*
 | ResNet50 e Grad-CAM | Reais com TensorFlow (Python 3.10 a 3.13); sem ele, mapa de reserva |
 | Isolation Forest | Real com TensorFlow e imagens de referência locais; sem eles, escore de reserva |
 | Lógica fuzzy | Regras heurísticas; a categoria é a de maior pertinência |
-| Dados clínicos | **Sintéticos**, inspirados nas variáveis do EMSCI |
-| Random Forest, XGBoost e SHAP | Reais, sobre os dados sintéticos |
-| Validade clínica | **Nenhuma** |
+| Estimativa clínica | Regressão logística ajustada com pacientes do SCIMS, sem imagem |
+| Fusão com a imagem | Random Forest, XGBoost e SHAP sobre dados **sintéticos**; não estima recuperação |
+| Validade clínica | **Não demonstrada**; falta validação externa |
 
 Os métodos de reserva **não equivalem** aos reais. No escore de anomalia e no mapa visual, a tela
 mostra um aviso com o motivo, e o relatório JSON registra o método usado (`mri_anomaly_method` e
@@ -101,19 +127,25 @@ As credenciais salvas pelo app ficam em texto puro em `.streamlit/secrets.toml`,
 
 ```bash
 pip install pytest ruff
-ruff check --select F app.py
+ruff check --select F app.py avaliacao_scims.py
 pytest tests/ -v
 python avaliacao_sintetica.py    # AUC e Brier na base sintética, validação cruzada 5x5
+python avaliacao_scims.py NSCISC_Public_Data_2021.zip    # avaliação em pacientes, cerca de 2 minutos
 ```
 
 O CI executa o lint e os testes em Python 3.11 a 3.14 a cada push ou pull request na `main`.
-A avaliação mede apenas o comportamento dos modelos na base sintética, sem validade clínica.
+
+Os dados do SCIMS **não acompanham este repositório** e não devem ser enviados a ele. Peça acesso na
+[página do NSCISC](https://sites.uab.edu/nscisc/nscisc-database-public-use). O script mostra só totais e
+métricas e regrava `modelo_scims.json`.
 
 ## Estrutura
 
 ```text
 app.py                    aplicação Streamlit e pipeline completo
 avaliacao_sintetica.py    avaliação do Módulo 2 na base sintética
+avaliacao_scims.py        avaliação e ajuste do Módulo 2 em pacientes do SCIMS
+modelo_scims.json         coeficientes da regressão logística usada no app
 tests/                    testes automatizados
 docs/screenshots/         imagens deste README
 requirements.txt          dependências com versões fixadas
@@ -147,8 +179,13 @@ responsável por ele.
 - Liu, F. T.; Ting, K. M.; Zhou, Z.-H. (2008). Isolation Forest. *ICDM*. [10.1109/ICDM.2008.17](https://doi.org/10.1109/ICDM.2008.17)
 - Lundberg, S. M.; Lee, S.-I. (2017). A Unified Approach to Interpreting Model Predictions. *NeurIPS*. [arXiv:1705.07874](https://arxiv.org/abs/1705.07874)
 - Selvaraju, R. R. et al. (2017). Grad-CAM: Visual Explanations from Deep Networks via Gradient-based Localization. *ICCV*. [10.1109/ICCV.2017.74](https://doi.org/10.1109/ICCV.2017.74)
-- EMSCI. [European Multicenter Study about Spinal Cord Injury](https://www.emsci.org/)
+- Chen, Y. (2021). National Spinal Cord Injury Model Systems Database, versão 2021ARPublic. National Spinal Cord Injury Statistical Center. [10.17605/OSF.IO/NP24C](https://doi.org/10.17605/OSF.IO/NP24C)
 - RSNA. [RSNA 2024 Lumbar Spine Degenerative Classification](https://www.kaggle.com/competitions/rsna-2024-lumbar-spine-degenerative-classification). Kaggle, 2024.
+
+O acesso aos dados do SCIMS foi fornecido pelo National Spinal Cord Injury Statistical Center (NSCISC),
+financiado pelo National Institute on Disability, Independent Living, and Rehabilitation Research
+(NIDILRR, processo 90SIMS0016). O conteúdo deste repositório não representa necessariamente a posição
+dessas instituições nem do governo dos Estados Unidos.
 
 ## Licença
 

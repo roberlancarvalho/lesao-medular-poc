@@ -8,6 +8,10 @@ data/
 # Artigo ainda não publicado (evitar plágio antes da publicação formal)
 PDF/
 
+# Dados de pacientes do SCIMS: nunca versionar
+NSCISC*
+*_public_2021.csv
+
 # Relatórios técnicos e embeddings gerados a cada execução (artefatos locais, não versionados)
 reports/**/*.json
 

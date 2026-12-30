@@ -35,10 +35,10 @@ jobs:
           pip install pytest ruff
 
       - name: Checar sintaxe (py_compile)
-        run: python -m py_compile app.py
+        run: python -m py_compile app.py avaliacao_scims.py
 
       - name: "Lint (ruff): imports/nomes não usados ou indefinidos"
-        run: ruff check --select F app.py
+        run: ruff check --select F app.py avaliacao_scims.py
 
       - name: Smoke tests do pipeline
         run: pytest tests/ -v

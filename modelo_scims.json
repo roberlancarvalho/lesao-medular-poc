@@ -1,0 +1,99 @@
+{
+  "fonte": "SCIMS/NSCISC, versão 2021ARPublic",
+  "modelo": "Regressão logística, lesões até 2015; teste com lesões de 2016 em diante",
+  "dias_p99": 158,
+  "desfechos": {
+    "melhora_ais": {
+      "intercepto": -0.66661,
+      "ais": {
+        "A": 0.153715,
+        "B": 1.608461,
+        "C": 1.385024,
+        "D": -3.748551
+      },
+      "ais_media": -0.303777,
+      "variaveis": {
+        "Força Motora — Membros Superiores (UEMS)": {
+          "coef": -0.04254,
+          "media": 34.031414,
+          "desvio": 17.64481
+        },
+        "Força Motora — Membros Inferiores (LEMS)": {
+          "coef": 1.097737,
+          "media": 12.152206,
+          "desvio": 16.947089
+        },
+        "Nível Neurológico": {
+          "coef": -0.026242,
+          "media": 0.299474,
+          "desvio": 0.231733
+        },
+        "Idade": {
+          "coef": -0.008992,
+          "media": 39.242708,
+          "desvio": 16.812436
+        },
+        "Tempo desde o Trauma (dias)": {
+          "coef": -0.275711,
+          "media": 22.593867,
+          "desvio": 30.270131
+        }
+      },
+      "teste": {
+        "auc": 0.828,
+        "auc_ic95": [
+          0.794,
+          0.859
+        ],
+        "brier": 0.157,
+        "n": 553
+      }
+    },
+    "marcha_150_pes": {
+      "intercepto": -0.17866,
+      "ais": {
+        "A": -1.608902,
+        "B": -0.019663,
+        "C": 0.929061,
+        "D": 0.536918
+      },
+      "ais_media": -0.372684,
+      "variaveis": {
+        "Força Motora — Membros Superiores (UEMS)": {
+          "coef": 0.197948,
+          "media": 33.568316,
+          "desvio": 17.632553
+        },
+        "Força Motora — Membros Inferiores (LEMS)": {
+          "coef": 1.894631,
+          "media": 13.308587,
+          "desvio": 17.825726
+        },
+        "Nível Neurológico": {
+          "coef": 0.387677,
+          "media": 0.281748,
+          "desvio": 0.228065
+        },
+        "Idade": {
+          "coef": -0.462391,
+          "media": 40.890017,
+          "desvio": 17.537407
+        },
+        "Tempo desde o Trauma (dias)": {
+          "coef": -0.428149,
+          "media": 22.585025,
+          "desvio": 29.560493
+        }
+      },
+      "teste": {
+        "auc": 0.933,
+        "auc_ic95": [
+          0.923,
+          0.943
+        ],
+        "brier": 0.098,
+        "n": 2134
+      }
+    }
+  }
+}

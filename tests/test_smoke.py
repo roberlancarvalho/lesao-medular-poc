@@ -219,3 +219,21 @@ def test_gradcam_uses_logits_before_softmax(app_module, monkeypatch):
     expected = np.maximum(conv[0].numpy() @ model.get_layer("predictions").get_weights()[0][:, class_idx], 0)
 
     np.testing.assert_allclose(app_module.compute_gradcam(image), expected / (expected.max() + 1e-8), atol=1e-3)
+
+
+def test_scims_model_matches_known_rates(app_module):
+    """AIS D tem teto: anda muito, mas quase não sobe de grau. A fusão sintética errava justamente isso."""
+    d = app_module.predict_scims(asia="D", uems=45, lems=42, age=40, neuro_level="C6", days_since_trauma=14)
+    a = app_module.predict_scims(asia="A", uems=50, lems=0, age=40, neuro_level="T4", days_since_trauma=14)
+
+    assert d["melhora_ais"]["probability"] < 0.20 < 0.80 < d["marcha_150_pes"]["probability"]
+    assert a["marcha_150_pes"]["probability"] < 0.20
+    for outcome in d.values():
+        assert 0 < outcome["probability"] < 1 and len(outcome["contributions"]) == 6
+
+
+def test_scims_model_refuses_out_of_scope_patients(app_module):
+    base = dict(asia="C", uems=25, lems=25, age=40, neuro_level="C6", days_since_trauma=30)
+    assert app_module.predict_scims(**base)
+    for change in ({"asia": "E"}, {"age": 15}, {"days_since_trauma": 0}):
+        assert app_module.predict_scims(**(base | change)) is None

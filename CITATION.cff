@@ -4,17 +4,17 @@ type: software
 title: "lesao-medular-poc"
 abstract: >-
   Prova de Conceito (PoC) de uma arquitetura multimodal de Inteligência Artificial
-  para apoio ao prognóstico de recuperação motora em lesão medular traumática,
+  para apoio ao prognóstico em lesão medular traumática,
   integrando visão computacional (ResNet50, Isolation Forest, lógica fuzzy, Grad-CAM)
-  e predição clínica multimodal (Random Forest, XGBoost, SHAP) sobre variáveis
-  inspiradas no protocolo EMSCI.
+  e predição clínica avaliada em pacientes da base pública SCIMS, com fusão
+  multimodal demonstrada em dados sintéticos (Random Forest, XGBoost, SHAP).
 authors:
   - family-names: Carvalho
     given-names: Roberlan Oliveira de
     orcid: "https://orcid.org/0009-0008-7724-3381"
     affiliation: "Universidade Federal do Rio de Janeiro (UFRJ)"
     email: roberlan.carvalho@gmail.com
-version: 1.1.0
+version: 1.2.0
 date-released: "2026-12-30"
 license: MIT
 repository-code: "https://github.com/roberlancarvalho/lesao-medular-poc"

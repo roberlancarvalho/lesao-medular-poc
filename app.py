@@ -97,8 +97,8 @@ except Exception:
 # Observação acadêmica:
 #   Esta aplicação é uma PoC/protótipo experimental.
 #   Não realiza diagnóstico nem prognóstico clínico real.
-#   Os módulos de ML ainda são simulados para demonstrar arquitetura,
-#   usabilidade, integração multimodal e explicabilidade.
+#   A estimativa clínica usa um modelo ajustado com pacientes do SCIMS;
+#   a fusão com a imagem usa dados sintéticos e só demonstra a arquitetura.
 # ============================================================
 
 
@@ -106,7 +106,7 @@ except Exception:
 # Constantes e configuração persistente
 # ============================================================
 
-APP_VERSION = "v1.1.0"
+APP_VERSION = "v1.2.0"
 DEFAULT_KAGGLE_COMPETITION = "rsna-2024-lumbar-spine-degenerative-classification"
 
 CONFIG_DIR = Path(".streamlit")
@@ -114,6 +114,7 @@ APP_CONFIG_PATH = CONFIG_DIR / "app_config.json"
 SECRETS_PATH = CONFIG_DIR / "secrets.toml"
 
 REPORTS_DIR = Path("reports")
+SCIMS_MODEL_PATH = Path(__file__).with_name("modelo_scims.json")
 
 DEFAULT_CONFIG = {
     "dataset_root": "data/rsna",
@@ -1083,6 +1084,35 @@ def build_patient_features(
     )
 
 
+@st.cache_data(show_spinner=False)
+def load_scims_model() -> dict:
+    """Coeficientes gerados por avaliacao_scims.py; não contém registro de paciente."""
+    return json.loads(SCIMS_MODEL_PATH.read_text(encoding="utf-8"))
+
+
+def predict_scims(
+    asia: str, uems: int, lems: int, age: int, neuro_level: str, days_since_trauma: int
+) -> dict | None:
+    """
+    Probabilidades em 1 ano pela regressão logística ajustada com pacientes do SCIMS.
+
+    Devolve None fora da população do modelo (AIS A a D, 16 anos ou mais, exame entre 1 e 365 dias).
+    As contribuições são a diferença para o paciente médio do treino, em log das chances; em um
+    modelo linear, isso equivale ao valor SHAP com variáveis independentes.
+    """
+    if asia not in "ABCD" or age < 16 or not 1 <= days_since_trauma <= 365:
+        return None
+    patient = build_patient_features(asia, uems, lems, age, neuro_level, days_since_trauma, 0.0).iloc[0]
+    results = {}
+    for outcome, model in load_scims_model()["desfechos"].items():
+        contributions = {"Escala ASIA": model["ais"][asia] - model["ais_media"]}
+        for name, item in model["variaveis"].items():
+            contributions[name] = item["coef"] * (patient[name] - item["media"]) / item["desvio"]
+        logit = model["intercepto"] + model["ais_media"] + sum(contributions.values())
+        results[outcome] = {"probability": sigmoid(logit), "contributions": contributions, "test": model["teste"]}
+    return results
+
+
 def simulate_recovery_probability(
     asia: str,
     uems: int,
@@ -1276,15 +1306,20 @@ def simulate_shap_importance_xgboost(
     )
 
 
-def plot_shap_bar(df: pd.DataFrame):
+def plot_shap_bar(
+    df: pd.DataFrame,
+    title: str = "SHAP da fusão sintética (Random Forest)",
+    xlabel: str = "Valor SHAP para a classe favorável da base sintética",
+):
     """Plota SHAP real quando disponível; mantém fallback compatível com a interface."""
     fig, ax = plt.subplots(figsize=(8, 4.5))
     if "Valor SHAP" in df.columns:
         plot_df = df.copy().sort_values("Valor SHAP", ascending=True)
         ax.barh(plot_df["Variável"], plot_df["Valor SHAP"])
         ax.axvline(0, linewidth=1)
-        ax.set_xlabel("Valor SHAP para a classe de recuperação favorável")
-        ax.set_title("Explicabilidade Tabular — SHAP real sobre Random Forest")
+        ax.margins(x=0.15)
+        ax.set_xlabel(xlabel)
+        ax.set_title(title)
         for index, value in enumerate(plot_df["Valor SHAP"]):
             offset = 0.005 if value >= 0 else -0.005
             ha = "left" if value >= 0 else "right"
@@ -1309,7 +1344,7 @@ def plot_probability_gauge(probability: float):
     pointer_theta = np.pi * (1 - probability)
     ax.plot([pointer_theta, pointer_theta], [0, 1], linewidth=3)
     ax.text(0, -0.15, f"{probability:.0%}", ha="center", va="center", fontsize=28, fontweight="bold", transform=ax.transAxes)
-    ax.set_title("Probabilidade Simulada de Recuperação Motora", pad=20)
+    ax.set_title("Escore da Fusão Sintética", pad=20)
     ax.set_axis_off()
     return fig
 
@@ -1521,7 +1556,6 @@ if sidebar_mode == "Configurações":
         2. Salve as credenciais Kaggle se quiser baixar o dataset pela interface.
         3. Verifique se há arquivos DICOM encontrados.
         4. Volte para a aba **Análise** para executar o pipeline.
-        5. Depois, evolua os módulos simulados para modelos reais: ResNet50, Isolation Forest, fuzzy formal, Random Forest/XGBoost e SHAP real.
         """
     )
 
@@ -1674,7 +1708,7 @@ else:
     )
 
 st.sidebar.divider()
-st.sidebar.subheader("Dados clínicos simulados (protocolo EMSCI)")
+st.sidebar.subheader("Dados clínicos (padrão ISNCSCI)")
 
 asia_scale = st.sidebar.selectbox(
     "Escala ASIA Baseline",
@@ -1741,14 +1775,15 @@ st.markdown(
     """
     Protótipo acadêmico de um **pipeline multimodal** para prognóstico de lesão medular,
     integrando **MRI/DICOM**, **Escala ASIA**, **força motora basal**, explicabilidade visual
-    tipo **Grad-CAM**, interpretação por **lógica fuzzy** e predição clínica simulada.
+    por **Grad-CAM**, interpretação por **lógica fuzzy** e predição clínica.
     """
 )
 
 st.warning(
     """
-    Uso exclusivamente acadêmico/demonstrativo. Os resultados são simulados e não possuem
-    validade diagnóstica ou prognóstica clínica.
+    Uso exclusivamente acadêmico. A estimativa clínica vem de um modelo ajustado com pacientes dos
+    Estados Unidos, sem validação externa. A fusão com a imagem usa dados sintéticos. Nenhum resultado
+    deve ser usado em decisões de cuidado.
     """
 )
 
@@ -1763,15 +1798,14 @@ with st.expander("Arquitetura demonstrada", expanded=bool(config.get("show_techn
 
         **Módulo 1 — Visão Computacional**
         - Conversão de DICOM para imagem visualizável.
-        - Simulação de Grad-CAM.
-        - Simulação de escore de anomalia equivalente à saída de Isolation Forest.
+        - Grad-CAM da ResNet50.
+        - Escore de anomalia por ResNet50 e Isolation Forest.
         - Classificação fuzzy: leve, moderada ou severa.
 
         **Módulo 2 — Predição Clínica**
-        - Entrada de Escala ASIA e força motora.
-        - Fusão com o escore visual da MRI.
-        - Probabilidade simulada de recuperação motora.
-        - Explicabilidade tabular tipo SHAP.
+        - Estimativa clínica: regressão logística ajustada com pacientes do SCIMS, sem imagem.
+        - Fusão demonstrativa: escore visual e dados clínicos em modelos treinados com dados sintéticos.
+        - Explicabilidade por contribuições e SHAP.
 
         **Estrutura local esperada**
         ```text
@@ -1791,21 +1825,15 @@ with st.expander("Maturidade científica do protótipo", expanded=False):
     st.markdown(
         """
         **Status atual**
-        - Leitura real de DICOM: implementada.
-        - Interface clínica demonstrativa: implementada.
-        - Grad-CAM: simulado.
-        - Isolation Forest: simulado.
-        - Lógica fuzzy: implementada de forma heurística.
-        - Modelo clínico: simulado.
-        - SHAP: simulado.
+        - Leitura de DICOM, ResNet50, Isolation Forest e Grad-CAM: implementados, com métodos de reserva identificados na tela.
+        - Lógica fuzzy: regras heurísticas, sem calibração com especialistas.
+        - Estimativa clínica: ajustada com pacientes do SCIMS e testada em lesões de 2016 em diante, na mesma base.
+        - Fusão da imagem com os dados clínicos: treinada com dados sintéticos, sem valor prognóstico.
 
-        **Próximas etapas para publicação**
-        1. Extrair embeddings reais com ResNet50 ou EfficientNet.
-        2. Treinar Isolation Forest com features reais das imagens.
-        3. Substituir a predição simulada por Random Forest/XGBoost treinado.
-        4. Aplicar SHAP real no modelo tabular.
-        5. Medir AUC, F1-score, sensibilidade, especificidade e calibração.
-        6. Documentar limitações: dataset RSNA não é específico de lesão medular traumática.
+        **O que falta**
+        1. Validar a estimativa clínica em uma base externa, de preferência brasileira.
+        2. Reunir ressonância da fase aguda com desfecho clínico, para verificar se a imagem ajuda na predição.
+        3. Trocar o escore genérico de anomalia por medidas da lesão.
         """
     )
 
@@ -1876,7 +1904,7 @@ except Exception as exc:
 
 
 # ============================================================
-# Execução da análise simulada
+# Execução da análise
 # ============================================================
 
 should_run_analysis = run_analysis or bool(config.get("enable_auto_analysis", True))
@@ -1898,7 +1926,10 @@ if should_run_analysis and image is not None:
         pipeline_status.write("Gerando mapa Grad-CAM...")
         gradcam_image, gradcam_source = simulate_gradcam(image)
 
-        pipeline_status.write("Treinando/consultando modelo clínico (Random Forest)...")
+        pipeline_status.write("Calculando a estimativa clínica (modelo SCIMS)...")
+        scims = predict_scims(asia_scale, uems, lems, age, neuro_level, days_since_trauma)
+
+        pipeline_status.write("Calculando a fusão demonstrativa (dados sintéticos)...")
         probability = simulate_recovery_probability(
             asia=asia_scale,
             uems=uems,
@@ -1924,6 +1955,65 @@ if should_run_analysis and image is not None:
 
     st.divider()
 
+    st.header("Estimativa clínica em 1 ano")
+    if scims is None:
+        st.info(
+            "Sem estimativa para estes dados. O modelo foi ajustado com pacientes de 16 anos ou mais, "
+            "AIS de A a D, examinados entre 1 e 365 dias após o trauma."
+        )
+    else:
+        outcome_labels = {
+            "melhora_ais": "Melhorar ao menos um grau na AIS",
+            "marcha_150_pes": "Caminhar 150 pés (46 m) em casa",
+        }
+        for column, (outcome, label) in zip(st.columns(2), outcome_labels.items()):
+            result = scims[outcome]
+            low, high = result["test"]["auc_ic95"]
+            with column:
+                st.metric(label, f"{result['probability']:.0%}")
+                st.caption(
+                    f"AUC de {result['test']['auc']:.2f} (IC 95% {low:.2f} a {high:.2f}) em "
+                    f"{result['test']['n']} pacientes com lesão de 2016 em diante.".replace("0.", "0,")
+                )
+        st.caption(
+            "Regressão logística ajustada com pacientes do SCIMS (Estados Unidos), com o exame da entrada na "
+            "reabilitação. **Não usa a imagem**, porque essa base não tem ressonância. A caminhada pode ser com auxílio."
+        )
+        if asia_scale in "AB" and lems > 10 and NEURO_LEVELS.index(neuro_level) <= NEURO_LEVELS.index("T10"):
+            st.warning(
+                f"Combinação rara: com lesão {neuro_level} e AIS {asia_scale}, menos de 3% dos pacientes da base tinham "
+                "força nas pernas (LEMS) acima de 10. Confira os dados; a estimativa não é confiável."
+            )
+        if asia_scale == "B":
+            st.warning("Entre pacientes AIS B, a melhora da AIS é pouco previsível: a estimativa quase não separa quem melhora.")
+        if asia_scale == "D":
+            st.caption("Na AIS D, melhorar um grau significa chegar à AIS E. Por isso a chance é baixa, mesmo com boa função.")
+        if days_since_trauma > load_scims_model()["dias_p99"]:
+            st.warning("Poucos pacientes do ajuste foram examinados tão tarde. A estimativa é menos confiável.")
+        with st.expander("O que mais pesou na estimativa", expanded=False):
+            for column, (outcome, label) in zip(st.columns(2), outcome_labels.items()):
+                contributions = {
+                    name.split("(")[-1].rstrip(")") if "Força" in name else name.split(" (")[0]: value
+                    for name, value in scims[outcome]["contributions"].items()
+                }
+                with column:
+                    st.pyplot(
+                        plot_shap_bar(
+                            pd.DataFrame({"Variável": contributions.keys(), "Valor SHAP": contributions.values()}),
+                            title=label,
+                            xlabel="Diferença para o paciente médio (log das chances)",
+                        ),
+                        width="stretch",
+                    )
+
+    st.divider()
+    st.header("Demonstração da fusão com a imagem (dados sintéticos)")
+    st.warning(
+        "Esta parte mostra como imagem e dados clínicos se combinam na arquitetura. Os modelos foram treinados "
+        "com 500 registros sintéticos. Em 3.227 pacientes reais, não previram a melhora da AIS (AUC de 0,48, "
+        "nível do acaso). **O escore abaixo não estima recuperação.**"
+    )
+
     metric_1, metric_2, metric_3, metric_4 = st.columns(4)
 
     with metric_1:
@@ -1933,11 +2023,11 @@ if should_run_analysis and image is not None:
         st.metric("Classificação Fuzzy", fuzzy_label)
 
     with metric_3:
-        st.metric("Recuperação em 1 ano", f"{probability:.0%}")
+        st.metric("Escore da fusão sintética", f"{probability:.0%}")
 
     with metric_4:
         risk_label = classify_multimodal_risk(probability)
-        st.metric("Risco Multimodal", risk_label)
+        st.metric("Risco simulado", risk_label)
 
     if anomaly_source["method"] == "heuristica_reserva":
         st.warning(
@@ -1970,9 +2060,8 @@ if should_run_analysis and image is not None:
         st.warning(
             f"O escore visual isolado indicaria risco **{visual_only_risk}**, mas a fusão "
             f"multimodal com Escala ASIA {asia_scale}, nível {neuro_level} e força motora "
-            f"{motor_strength}/100 resulta em **Risco Multimodal {risk_label}**. Este é o "
-            "comportamento descrito na Seção 3.3 do artigo: o Módulo 2 pondera o contexto "
-            "clínico em vez de replicar diretamente o sinal imagiológico isolado."
+            f"{motor_strength}/100 resulta em **Risco Multimodal {risk_label}**: "
+            "o Módulo 2 pondera o contexto clínico em vez de replicar o sinal da imagem."
         )
     else:
         st.info(
@@ -2053,7 +2142,7 @@ if should_run_analysis and image is not None:
     else:
         st.error(f"Resultado fuzzy: **{fuzzy_label}**. Alta anomalia relativa no padrão visual simulado.")
 
-    st.header("Módulo 2 — Predição Clínica Multimodal")
+    st.header("Módulo 2 — Fusão Multimodal (dados sintéticos)")
 
     pred_col_1, pred_col_2 = st.columns(2)
 
@@ -2089,12 +2178,12 @@ if should_run_analysis and image is not None:
 
         st.dataframe(input_df, width="stretch", hide_index=True)
         st.progress(probability)
-        st.markdown(f"**Probabilidade simulada de recuperação motora após 1 ano:**\n### {probability:.0%}")
+        st.markdown(f"**Escore da fusão sintética:**\n### {probability:.0%}")
 
     with pred_col_2:
         st.pyplot(plot_probability_gauge(probability), width="stretch")
 
-    st.header("Explicabilidade Tabular — Simulação tipo SHAP")
+    st.header("Explicabilidade da fusão sintética (SHAP)")
 
     xai_col_1, xai_col_2 = st.columns([1.2, 1])
 
@@ -2104,16 +2193,15 @@ if should_run_analysis and image is not None:
     with xai_col_2:
         st.markdown(
             """
-            **Leitura clínica do gráfico**
+            **Leitura do gráfico**
 
             - **UEMS / LEMS**: força motora por miótomos-chave (membros superiores/inferiores).
             - **Escala ASIA**: gravidade neurológica inicial.
             - **Nível Neurológico**: posição rostro-caudal da lesão.
             - **Idade** e **Tempo desde o Trauma**: covariáveis clínico-demográficas do EMSCI.
-            - **Características da MRI**: biomarcador visual derivado do módulo de imagem.
+            - **Características da MRI**: escore de anomalia do módulo de imagem.
 
-            Em versão real, esses pesos devem ser calculados com `SHAP`
-            sobre um modelo treinado com dados longitudinais anonimizados.
+            Os valores descrevem o modelo sintético, e não relações clínicas.
             """
         )
 
@@ -2137,9 +2225,9 @@ if should_run_analysis and image is not None:
 
     compare_col_1, compare_col_2 = st.columns(2)
     with compare_col_1:
-        st.metric("Recuperação em 1 ano (Random Forest)", f"{probability:.0%}")
+        st.metric("Escore sintético (Random Forest)", f"{probability:.0%}")
     with compare_col_2:
-        st.metric("Recuperação em 1 ano (XGBoost)", f"{xgboost_probability:.0%}")
+        st.metric("Escore sintético (XGBoost)", f"{xgboost_probability:.0%}")
 
     if not XGBOOST_AVAILABLE:
         st.warning("xgboost não está instalado. Rode: py -m pip install xgboost")
@@ -2180,7 +2268,10 @@ if should_run_analysis and image is not None:
                 if st.session_state.get("xgboost_shap_inputs") != xgb_shap_inputs:
                     st.info("Os dados clínicos mudaram desde o último cálculo — clique de novo para atualizar.")
                 else:
-                    st.pyplot(plot_shap_bar(st.session_state["xgboost_shap_df"]), width="stretch")
+                    st.pyplot(
+                        plot_shap_bar(st.session_state["xgboost_shap_df"], title="SHAP da fusão sintética (XGBoost)"),
+                        width="stretch",
+                    )
                     st.caption(
                         "TreeSHAP aplicado sobre o XGBoost treinado no mesmo paciente simulado — permite "
                         "comparar quais variáveis cada algoritmo pondera mais."
@@ -2188,24 +2279,23 @@ if should_run_analysis and image is not None:
 
     st.header("Resumo interpretativo")
 
-    if probability >= 0.70:
-        prognosis = "prognóstico motor favorável"
-    elif probability >= 0.40:
-        prognosis = "prognóstico motor intermediário"
+    if scims is None:
+        estimate = "O modelo clínico não se aplica a estes dados."
     else:
-        prognosis = "prognóstico motor reservado"
+        estimate = (
+            f"O modelo ajustado com pacientes do SCIMS estima **{scims['melhora_ais']['probability']:.0%}** de chance "
+            f"de melhorar ao menos um grau na AIS e **{scims['marcha_150_pes']['probability']:.0%}** de caminhar "
+            "150 pés em casa em 1 ano."
+        )
 
     st.markdown(
         f"""
-        O paciente simulado apresenta **Escala ASIA {asia_scale}**, nível neurológico
-        **{neuro_level}**, força motora basal de **{motor_strength}/100** (UEMS {uems}/50 +
-        LEMS {lems}/50), **{age} anos**, **{days_since_trauma} dias** desde o trauma e escore
-        visual de anomalia de **{anomaly_score:.3f}**. A fusão multimodal desses fatores gerou
-        uma probabilidade simulada de recuperação de **{probability:.0%}** (Random Forest),
-        compatível com **{prognosis}**.
+        Quadro informado: **Escala ASIA {asia_scale}**, nível neurológico **{neuro_level}**, força motora de
+        **{motor_strength}/100** (UEMS {uems}/50 + LEMS {lems}/50), **{age} anos** e **{days_since_trauma} dias**
+        desde o trauma. {estimate}
 
-        O protótipo demonstra integração entre visão computacional, dados clínicos estruturados
-        e explicabilidade, mantendo rastreabilidade adequada para apresentação acadêmica.
+        O escore visual de anomalia foi de **{anomaly_score:.3f}** e não entra nessa estimativa. Ele só entra na
+        fusão demonstrativa, treinada com dados sintéticos.
         """
     )
 
@@ -2233,11 +2323,12 @@ if should_run_analysis and image is not None:
         "fuzzy_grade": round(fuzzy_result["grade"], 6),
         "visual_map_method": gradcam_source["method"],
         "visual_map_fallback_reason": gradcam_source["fallback_reason"],
-        "recovery_probability_1y_random_forest": round(probability, 6),
-        "recovery_probability_1y_xgboost": round(xgboost_probability, 6),
+        "scims_probability_1y": scims and {name: round(item["probability"], 6) for name, item in scims.items()},
+        "synthetic_fusion_score_random_forest": round(probability, 6),
+        "synthetic_fusion_score_xgboost": round(xgboost_probability, 6),
         "visual_only_risk": visual_only_risk,
         "multimodal_risk": risk_label,
-        "prototype_warning": "Resultados simulados, sem validade clínica.",
+        "prototype_warning": "Uso acadêmico. Estimativa SCIMS sem validação externa; fusão com dados sintéticos.",
     }
 
     saved_report_path = persist_execution_report(
