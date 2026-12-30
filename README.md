@@ -15,6 +15,10 @@ prognóstico de recuperação motora em lesão medular traumática, com explicab
 
 ![Visão geral do app](docs/screenshots/visao-geral-app.png)
 
+*Execução com os métodos reais. A ressonância é de um participante do conjunto público
+[whole-spine](https://doi.org/10.18112/openneuro.ds005616.v1.1.6) (OpenNeuro ds005616, licença CC0), e
+o Isolation Forest usou outros 24 participantes como referência. Os dados clínicos são fictícios.*
+
 ## Arquitetura
 
 Dois módulos independentes, unidos por fusão tardia em nível tabular:
@@ -37,9 +41,12 @@ flowchart LR
 ```
 
 O risco visual depende só da imagem. O Risco Multimodal pondera o quadro clínico. Por isso, uma
-imagem "Leve" pode coexistir com Risco Multimodal "Alto", e o app avisa quando os dois divergem.
+imagem de baixa anomalia pode coexistir com Risco Multimodal "Alto", e o app avisa quando os dois divergem.
 
 ![Painel que compara o risco visual isolado com o Risco Multimodal](docs/screenshots/risco-multimodal-desacoplamento.png)
+
+*Mesma imagem, com escala ASIA A e força motora zero: o risco visual é "Intermediário" e o Risco
+Multimodal é "Alto".*
 
 ## O que é real e o que é simulado
 

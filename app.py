@@ -106,7 +106,7 @@ except Exception:
 # Constantes e configuração persistente
 # ============================================================
 
-APP_VERSION = "v5.0-emsci-multimodal"
+APP_VERSION = "v1.1.0"
 DEFAULT_KAGGLE_COMPETITION = "rsna-2024-lumbar-spine-degenerative-classification"
 
 CONFIG_DIR = Path(".streamlit")
@@ -645,7 +645,7 @@ def load_resnet50_backend():
     feature_model = tf.keras.Model(inputs=model.input, outputs=model.get_layer("avg_pool").output)
     grad_model = tf.keras.Model(
         inputs=model.input,
-        outputs=[model.get_layer("conv5_block3_out").output, model.output],
+        outputs=[model.get_layer("conv5_block3_out").output, model.get_layer("avg_pool").output],
     )
     return model, feature_model, grad_model
 
@@ -691,6 +691,27 @@ def _fallback_visual_heatmap(image: Image.Image) -> Image.Image:
     return Image.fromarray(overlay)
 
 
+def compute_gradcam(batch: np.ndarray) -> np.ndarray:
+    """
+    Grad-CAM (Selvaraju et al., 2017) da classe ImageNet mais provável, em 7x7 e escala 0-1.
+
+    O gradiente parte do logit da classe, antes da softmax, como na formulação original.
+    Depois da softmax, ele dependeria também dos escores das outras classes.
+    """
+    model, _, grad_model = load_resnet50_backend()
+    kernel, bias = model.get_layer("predictions").weights
+
+    with tf.GradientTape() as tape:
+        conv_outputs, pooled = grad_model(batch)
+        logits = tf.matmul(pooled, kernel) + bias
+        class_logit = tf.reduce_max(logits, axis=1)
+
+    grads = tape.gradient(class_logit, conv_outputs)
+    alphas = tf.reduce_mean(grads, axis=(1, 2))[0]
+    heatmap = tf.nn.relu(tf.linalg.matvec(conv_outputs[0], alphas))
+    return (heatmap / (tf.reduce_max(heatmap) + 1e-8)).numpy()
+
+
 def simulate_gradcam(image: Image.Image) -> tuple[Image.Image, dict]:
     """
     Gera Grad-CAM real com ResNet50. Retorna (mapa, origem).
@@ -704,21 +725,7 @@ def simulate_gradcam(image: Image.Image) -> tuple[Image.Image, dict]:
     """
     source = {"method": "gradcam_resnet50", "fallback_reason": None}
     try:
-        _, _, grad_model = load_resnet50_backend()
-        batch = image_to_resnet_batch(image)
-
-        with tf.GradientTape() as tape:
-            conv_outputs, predictions = grad_model(batch)
-            class_idx = tf.argmax(predictions[0])
-            class_channel = predictions[:, class_idx]
-
-        grads = tape.gradient(class_channel, conv_outputs)
-        pooled_grads = tf.reduce_mean(grads, axis=(0, 1, 2))
-        conv_outputs = conv_outputs[0]
-        heatmap = conv_outputs @ pooled_grads[..., tf.newaxis]
-        heatmap = tf.squeeze(heatmap)
-        heatmap = tf.maximum(heatmap, 0) / (tf.reduce_max(heatmap) + 1e-8)
-        heatmap = heatmap.numpy()
+        heatmap = compute_gradcam(image_to_resnet_batch(image))
 
         image_rgb = image.convert("RGB").resize((512, 512))
         arr = np.array(image_rgb)

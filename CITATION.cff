@@ -14,8 +14,8 @@ authors:
     orcid: "https://orcid.org/0009-0008-7724-3381"
     affiliation: "Universidade Federal do Rio de Janeiro (UFRJ)"
     email: roberlan.carvalho@gmail.com
-version: 1.0.0
-date-released: "2026-08-11"
+version: 1.1.0
+date-released: "2026-12-30"
 license: MIT
 repository-code: "https://github.com/roberlancarvalho/lesao-medular-poc"
 url: "https://lesao-medular-poc.streamlit.app/"
@@ -31,14 +31,3 @@ identifiers:
   - type: url
     value: "https://github.com/roberlancarvalho/lesao-medular-poc"
     description: Repositório do código-fonte
-preferred-citation:
-  type: article
-  title: "Pipeline Multimodal para Prognóstico de Lesão Medular com Inteligência Artificial: Uma Arquitetura Baseada em Visão Computacional e Dados Clínicos"
-  authors:
-    - family-names: Carvalho
-      given-names: Roberlan Oliveira de
-      orcid: "https://orcid.org/0009-0008-7724-3381"
-      affiliation: "Universidade Federal do Rio de Janeiro (UFRJ)"
-  year: 2026
-  institution:
-    name: "Programa de Pós-Graduação em Informática, Universidade Federal do Rio de Janeiro (UFRJ)"

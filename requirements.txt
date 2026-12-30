@@ -1,4 +1,6 @@
 streamlit==1.59.1
+# A partir da 1.8.0, o Streamlit 1.59.1 falha ao servir imagens (resposta HTTP sem início)
+starlette==1.7.0
 numpy==2.4.4
 pandas==3.0.1
 matplotlib==3.10.8

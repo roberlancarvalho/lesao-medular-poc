@@ -200,3 +200,21 @@ def test_gradcam_reports_fallback(app_module, monkeypatch):
     assert heatmap.size == (512, 512)
     assert source["method"] == "mapa_reserva"
     assert "backend indisponível" in source["fallback_reason"]
+
+
+def test_gradcam_uses_logits_before_softmax(app_module, monkeypatch):
+    """Na ResNet50 (média global + camada linear), o Grad-CAM do logit é ReLU(ativações x pesos da classe)."""
+    import numpy as np
+
+    tf = pytest.importorskip("tensorflow")
+    model = tf.keras.applications.ResNet50(weights=None, include_top=True)
+    outputs = [model.get_layer("conv5_block3_out").output, model.get_layer("avg_pool").output]
+    grad_model = tf.keras.Model(model.input, outputs)
+    monkeypatch.setattr(app_module, "load_resnet50_backend", lambda: (model, None, grad_model))
+
+    batch = np.random.default_rng(0).normal(0, 50, (1, 224, 224, 3)).astype("float32")
+    conv, _ = grad_model(batch)
+    class_idx = int(np.argmax(model(batch)[0]))
+    expected = np.maximum(conv[0].numpy() @ model.get_layer("predictions").get_weights()[0][:, class_idx], 0)
+
+    np.testing.assert_allclose(app_module.compute_gradcam(batch), expected / (expected.max() + 1e-8), atol=1e-3)
