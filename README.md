@@ -130,7 +130,8 @@ publicado).
 - Leitura de imagens em PNG, JPG/JPEG e DICOM (upload manual, dataset local, Kaggle API ou URL).
 - Extração de embeddings visuais com **ResNet50** (ImageNet) e geração de mapa **Grad-CAM** real.
 - Escore de anomalia visual com **Isolation Forest** treinado sobre os embeddings.
-- Classificação fuzzy (Leve / Moderado / Severo) a partir do escore de anomalia.
+- Classificação fuzzy (Leve / Moderado / Severo) pela maior pertinência do escore de anomalia;
+  o Módulo 2 recebe o grau fuzzy contínuo (defuzzificado, de 0 a 1), sem salto entre categorias.
 - Predição clínica com **Random Forest** treinado em dados sintéticos + explicabilidade com **SHAP**.
 - Comparação lado a lado com **XGBoost** treinado na mesma base sintética (métricas de acurácia/AUC em holdout).
 - Painel de configuração persistente (`.streamlit/app_config.json`) para caminhos de dataset,
@@ -139,8 +140,9 @@ publicado).
   (um arquivo por execução, com timestamp no nome, para auditoria posterior).
 
 Quando uma dependência opcional (TensorFlow, SHAP, OpenCV) não está disponível no ambiente,
-o app cai automaticamente em um modo simulado/heurístico equivalente, para nunca quebrar a
-demonstração.
+o app usa um substituto heurístico, que **não equivale** ao método real. No escore de anomalia
+e no mapa visual, a tela mostra um aviso com o motivo, e o relatório JSON registra o método
+usado (`mri_anomaly_method` e `visual_map_method`).
 
 ## Pré-requisitos
 
@@ -369,7 +371,7 @@ PDF/                          # artigo completo (local, não versionado — ver 
 | Embeddings ResNet50 + Grad-CAM | ✅ Real (TensorFlow instalado por padrão em Python 3.10–3.13); fallback simulado em Python 3.14 |
 | Embeddings auditáveis | ✅ Persistidos em `reports/embeddings/` a cada execução real, referenciados no relatório JSON |
 | Isolation Forest | ✅ Real (requer scikit-learn + embeddings) |
-| Lógica fuzzy | ✅ Implementado (heurística); categoria fuzzy também entra como atributo do modelo tabular (não só o escore contínuo) |
+| Lógica fuzzy | ✅ Implementado (heurística); categoria pela maior pertinência; o grau fuzzy contínuo também entra como atributo do modelo tabular |
 | Predição clínica (Random Forest) | ✅ Real, treinado em dados **sintéticos** |
 | Predição clínica (XGBoost, comparação) | ✅ Real (requer pacote `xgboost`), treinado em dados **sintéticos** |
 | SHAP | ✅ Real sobre Random Forest **e** XGBoost (requer pacote `shap`); fallback heurístico quando indisponível |
