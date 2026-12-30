@@ -127,17 +127,18 @@ As credenciais salvas pelo app ficam em texto puro em `.streamlit/secrets.toml`,
 
 ```bash
 pip install pytest ruff
-ruff check --select F app.py avaliacao_scims.py
+ruff check --select F app.py avaliacao_scims.py avaliacao_complementar.py
 pytest tests/ -v
 python avaliacao_sintetica.py    # AUC e Brier na base sintética, validação cruzada 5x5
 python avaliacao_scims.py NSCISC_Public_Data_2021.zip    # avaliação em pacientes, cerca de 2 minutos
+python avaliacao_complementar.py NSCISC_Public_Data_2021.zip    # exclusões, ganho motor, calibração e subgrupos, cerca de 2 minutos
 ```
 
 O CI executa o lint e os testes em Python 3.11 a 3.14 a cada push ou pull request na `main`.
 
 Os dados do SCIMS **não acompanham este repositório** e não devem ser enviados a ele. Peça acesso na
-[página do NSCISC](https://sites.uab.edu/nscisc/nscisc-database-public-use). O script mostra só totais e
-métricas e regrava `modelo_scims.json`.
+[página do NSCISC](https://sites.uab.edu/nscisc/nscisc-database-public-use). Os scripts mostram só totais e
+métricas; `avaliacao_scims.py` também regrava `modelo_scims.json`.
 
 ## Estrutura
 
@@ -145,6 +146,7 @@ métricas e regrava `modelo_scims.json`.
 app.py                    aplicação Streamlit e pipeline completo
 avaliacao_sintetica.py    avaliação do Módulo 2 na base sintética
 avaliacao_scims.py        avaliação e ajuste do Módulo 2 em pacientes do SCIMS
+avaliacao_complementar.py análises complementares em pacientes do SCIMS
 modelo_scims.json         coeficientes da regressão logística usada no app
 tests/                    testes automatizados
 docs/screenshots/         imagens deste README
